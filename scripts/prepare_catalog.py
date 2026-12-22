@@ -11,6 +11,8 @@ import xml.etree.ElementTree as ET
 TARGET = pathlib.Path(sys.argv[1])
 ASSETS = TARGET / "app" / "src" / "main" / "assets"
 ASSETS.mkdir(parents=True, exist_ok=True)
+RAW_SOURCES = TARGET.parent / "catalog_sources"
+RAW_SOURCES.mkdir(parents=True, exist_ok=True)
 XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 FEEDS = {
     "fixed": {
@@ -159,7 +161,7 @@ all_records = []
 metadata = {}
 for name, feed in FEEDS.items():
     url, data, root = fetch(feed)
-    (ASSETS / feed["file"]).write_bytes(data)
+    (RAW_SOURCES / feed["file"]).write_bytes(data)
     records, publication_time, skipped = parse_feed(name, root)
     minimum = 600 if name == "fixed" else 1000
     if len(records) < minimum:
