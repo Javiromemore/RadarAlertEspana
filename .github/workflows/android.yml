@@ -29,6 +29,12 @@ jobs:
 
       - run: unzip -q RadarAlertEspana-1.3.1-GitHub-Actions.zip -d source
 
+      - name: Apply source fixes and build the official DGT catalogue
+        run: |
+          python3 scripts/patch_project.py source/RadarAlertEspana
+          python3 scripts/prepare_catalog.py source/RadarAlertEspana
+          python3 -m json.tool source/RadarAlertEspana/app/src/main/assets/radars.json > /dev/null
+
       - working-directory: source/RadarAlertEspana
         run: gradle wrapper --gradle-version 8.9
 
@@ -37,5 +43,9 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: RadarAlertEspana-APK
-          path: source/RadarAlertEspana/app/build/outputs/apk/debug/app-debug.apk
+          name: RadarAlertEspana-APK-Catalogo
+          path: |
+            source/RadarAlertEspana/app/build/outputs/apk/debug/app-debug.apk
+            source/RadarAlertEspana/app/src/main/assets/radars.json
+            source/RadarAlertEspana/app/src/main/assets/catalog_metadata.json
+            source/catalog_sources/*.xml
