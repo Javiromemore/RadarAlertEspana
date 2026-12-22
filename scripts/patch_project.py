@@ -262,4 +262,153 @@ replace_once(
         if (merged.isEmpty()) {"""
 )
 
-print("PATCH_OK: dual official feeds, segment proximity, geometry deduplication and safe catalogue replacement")
+
+# Floating alert overlay for navigation apps (requires the user's Android overlay permission).
+manifest = root / "app/src/main/AndroidManifest.xml"
+manifest_text = manifest.read_text(encoding="utf-8")
+permission = '    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />'
+if permission not in manifest_text:
+    needle = '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />'
+    if manifest_text.count(needle) != 1:
+        raise SystemExit("Patch overlay abortado: no se encontró el punto de inserción del permiso")
+    manifest.write_text(manifest_text.replace(needle, needle + "\\n" + permission), encoding="utf-8")
+
+overlay_source = """package com.radaralert.espana
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.TextView
+
+/** Brief, non-interactive alert shown above navigation apps when overlay permission is granted. */
+class RadarOverlayController(context: Context) {
+    private val appContext = context.applicationContext
+    private val windows = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val handler = Handler(Looper.getMainLooper())
+    private var overlay: TextView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private val hideTask = Runnable { hideNow() }
+
+    fun show(message: String, preventive: Boolean) {
+        handler.post {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !Settings.canDrawOverlays(appContext)) return@post
+            val label = if (preventive) "ZONA INVIVE · VIGILANCIA PREVENTIVA" else "RADAR PRÓXIMO"
+            val view = overlay ?: TextView(appContext).apply {
+                setTextColor(Color.WHITE)
+                textSize = 18f
+                gravity = Gravity.CENTER
+                setPadding(22, 16, 22, 16)
+                maxLines = 3
+                elevation = 12f
+            }.also { overlay = it }
+            view.text = "$label\\n$message"
+            view.setBackgroundColor(if (preventive) 0xFF8A4B08.toInt() else 0xFF9B1C1C.toInt())
+            val layout = params ?: WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = (24 * appContext.resources.displayMetrics.density).toInt()
+            }.also { params = it }
+            try {
+                if (view.isAttachedToWindow) windows.updateViewLayout(view, layout)
+                else windows.addView(view, layout)
+                handler.removeCallbacks(hideTask)
+                handler.postDelayed(hideTask, 8_000L)
+            } catch (_: Exception) {
+                hideNow()
+            }
+        }
+    }
+
+    fun hide() {
+        handler.post { hideNow() }
+    }
+
+    private fun hideNow() {
+        handler.removeCallbacks(hideTask)
+        overlay?.let { view ->
+            try {
+                if (view.isAttachedToWindow) windows.removeView(view)
+            } catch (_: Exception) { }
+        }
+        overlay = null
+        params = null
+    }
+}
+"""
+(root / "app/src/main/java/com/radaralert/espana/RadarOverlayController.kt").write_text(overlay_source, encoding="utf-8")
+
+service = "app/src/main/java/com/radaralert/espana/AlertLocationService.kt"
+replace_once(
+    service,
+    "    private var radarCount = 0",
+    "    private var radarCount = 0\\n    private lateinit var overlayController: RadarOverlayController"
+)
+replace_once(
+    service,
+    "        radarCount = radarPoints.size",
+    "        radarCount = radarPoints.size\\n        overlayController = RadarOverlayController(this)"
+)
+replace_once(
+    service,
+    "            if (ttsReady) {\\n                tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, \\"radar-alert\\")\\n            }",
+    "            if (ttsReady) {\\n                tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, \\"radar-alert\\")\\n            }\\n            if (::overlayController.isInitialized) {\\n                overlayController.show(spoken, alert.point.kind == \\"mobile_possible\\")\\n            }"
+)
+replace_once(
+    service,
+    "        tts = null\\n        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)",
+    "        tts = null\\n        if (::overlayController.isInitialized) overlayController.hide()\\n        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)"
+)
+
+main = "app/src/main/java/com/radaralert/espana/MainActivity.kt"
+replace_once(
+    main,
+    "import android.os.Bundle",
+    "import android.os.Bundle\\nimport android.provider.Settings"
+)
+replace_once(
+    main,
+    "    private lateinit var toggle: Button",
+    "    private lateinit var toggle: Button\\n    private lateinit var overlayButton: Button"
+)
+replace_once(
+    main,
+    "        root.addView(toggle)\\n        val importButton = Button(this).apply {",
+    """        root.addView(toggle)
+        overlayButton = Button(this).apply {
+            text = "ACTIVAR AVISOS FLOTANTES SOBRE MAPS"
+            textSize = 16f
+            setOnClickListener {
+                if (Settings.canDrawOverlays(this@MainActivity)) {
+                    Toast.makeText(this@MainActivity, "Avisos flotantes ya permitidos", Toast.LENGTH_SHORT).show()
+                } else {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "No se pudo abrir el permiso de ventanas flotantes", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        root.addView(overlayButton)
+        val importButton = Button(this).apply {"""
+)
+replace_once(
+    main,
+    "        if (::toggle.isInitialized) updateToggleState()",
+    "        if (::toggle.isInitialized) updateToggleState()\\n        if (::overlayButton.isInitialized) overlayButton.text = if (Settings.canDrawOverlays(this)) \\"AVISOS FLOTANTES ACTIVOS\\" else \\"ACTIVAR AVISOS FLOTANTES SOBRE MAPS\\""
+)
+print("PATCH_OK: dual official feeds, segment proximity, safe catalogue replacement and navigation overlay")
+
