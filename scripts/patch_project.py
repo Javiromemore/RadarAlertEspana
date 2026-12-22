@@ -441,5 +441,171 @@ replace_once(
     "        if (::toggle.isInitialized) updateToggleState()",
     "        if (::toggle.isInitialized) updateToggleState()\n        if (::overlayButton.isInitialized) overlayButton.text = if (Settings.canDrawOverlays(this)) \"AVISOS FLOTANTES ACTIVOS\" else \"ACTIVAR AVISOS FLOTANTES SOBRE MAPS\""
 )
+
+# Background location and boot recovery (Android 10+).
+# ACCESS_BACKGROUND_LOCATION is requested through the system app settings on Android 11+;
+# starting a location FGS at boot is attempted only when the user explicitly enabled alerts
+# and granted background location. Android may still enforce OEM/OS restrictions.
+manifest = root / "app/src/main/AndroidManifest.xml"
+manifest_text = manifest.read_text(encoding="utf-8")
+for permission_name in (
+    "android.permission.ACCESS_BACKGROUND_LOCATION",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+):
+    permission_line = f'    <uses-permission android:name="{permission_name}" />'
+    if permission_line not in manifest_text:
+        needle = '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />'
+        if manifest_text.count(needle) != 1:
+            raise SystemExit(f"Patch background abortado: no se encontró inserción para {permission_name}")
+        manifest_text = manifest_text.replace(needle, needle + "\n" + permission_line)
+receiver = '''        <receiver android:name=".BootReceiver" android:enabled="true" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+'''
+if 'android:name=".BootReceiver"' not in manifest_text:
+    needle = '        <service android:name=".AlertLocationService"'
+    if manifest_text.count(needle) != 1:
+        raise SystemExit("Patch background abortado: no se encontró declaración del servicio")
+    manifest_text = manifest_text.replace(needle, receiver + needle)
+manifest.write_text(manifest_text, encoding="utf-8")
+
+boot_receiver = '''package com.radaralert.espana
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+
+/** Restores alerts after reboot only when the user enabled them and granted background location. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        val prefs = context.getSharedPreferences(AlertLocationService.PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(AlertLocationService.PREF_ALERTS_ENABLED, false)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            context.checkSelfPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return
+        }
+        if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        try {
+            val serviceIntent = Intent(context, AlertLocationService::class.java).setAction(AlertLocationService.ACTION_START)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
+            else context.startService(serviceIntent)
+        } catch (_: Exception) {
+            // OEM battery policies or Android background-start restrictions can block boot recovery.
+        }
+    }
+}
+'''
+(root / "app/src/main/java/com/radaralert/espana/BootReceiver.kt").write_text(boot_receiver, encoding="utf-8")
+
+service = "app/src/main/java/com/radaralert/espana/AlertLocationService.kt"
+replace_once(
+    service,
+    '        const val ACTION_STOP = "com.radaralert.espana.action.STOP_ALERTS"',
+    '''        const val ACTION_STOP = "com.radaralert.espana.action.STOP_ALERTS"
+        const val ACTION_START = "com.radaralert.espana.action.START_ALERTS"
+        const val PREFS_NAME = "radar_alert_preferences"
+        const val PREF_ALERTS_ENABLED = "alerts_enabled"'''
+)
+replace_once(
+    service,
+    '''        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // Avoid an automatic background restart after Android kills the process:
+        // location foreground services must be started from a valid foreground context.
+        return START_NOT_STICKY''',
+    '''        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (intent?.action == ACTION_STOP) {
+            prefs.edit().putBoolean(PREF_ALERTS_ENABLED, false).apply()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        prefs.edit().putBoolean(PREF_ALERTS_ENABLED, true).apply()
+        // The foreground notification is created in onCreate before location updates.
+        // Sticky restart is useful after process reclamation; boot recovery is separately
+        // gated by explicit user opt-in and ACCESS_BACKGROUND_LOCATION.
+        return START_STICKY'''
+)
+replace_once(
+    service,
+    '''        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            stopSelf()
+            return
+        }''',
+    '''        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            stopSelf()
+            return
+        }
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(PREF_ALERTS_ENABLED, true).apply()'''
+)
+
+main = "app/src/main/java/com/radaralert/espana/MainActivity.kt"
+replace_once(
+    main,
+    "    private lateinit var overlayButton: Button",
+    "    private lateinit var overlayButton: Button\n    private lateinit var backgroundLocationButton: Button"
+)
+replace_once(
+    main,
+    '''        root.addView(overlayButton)
+        val importButton = Button(this).apply {''',
+    '''        root.addView(overlayButton)
+        backgroundLocationButton = Button(this).apply {
+            text = "CONFIGURAR UBICACIÓN SIEMPRE Y ARRANQUE AUTOMÁTICO"
+            textSize = 15f
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(this@MainActivity,
+                        "En Permisos de la aplicación > Ubicación, selecciona «Permitir siempre» para recuperar alertas tras reiniciar.",
+                        Toast.LENGTH_LONG).show()
+                }
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "No se pudieron abrir los ajustes de la aplicación", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        root.addView(backgroundLocationButton)
+        val importButton = Button(this).apply {''')
+replace_once(
+    main,
+    '''        if (::toggle.isInitialized) updateToggleState()
+        if (::overlayButton.isInitialized) overlayButton.text = if (Settings.canDrawOverlays(this)) "AVISOS FLOTANTES ACTIVOS" else "ACTIVAR AVISOS FLOTANTES SOBRE MAPS"''',
+    '''        if (::toggle.isInitialized) updateToggleState()
+        if (::overlayButton.isInitialized) overlayButton.text = if (Settings.canDrawOverlays(this)) "AVISOS FLOTANTES ACTIVOS" else "ACTIVAR AVISOS FLOTANTES SOBRE MAPS"
+        if (::backgroundLocationButton.isInitialized) {
+            val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+            backgroundLocationButton.text = if (granted) "UBICACIÓN EN SEGUNDO PLANO PERMITIDA" else "CONFIGURAR UBICACIÓN SIEMPRE Y ARRANQUE AUTOMÁTICO"
+        }''')
+replace_once(
+    main,
+    '''        if (active) {
+            stopService(Intent(this, AlertLocationService::class.java))''',
+    '''        if (active) {
+            getSharedPreferences(AlertLocationService.PREFS_NAME, MODE_PRIVATE).edit()
+                .putBoolean(AlertLocationService.PREF_ALERTS_ENABLED, false).apply()
+            stopService(Intent(this, AlertLocationService::class.java))'''
+)
+replace_once(
+    main,
+    '''        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            active = false''',
+    '''        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            active = false'''
+)
+print("PATCH_OK: background location settings, explicit boot opt-in, boot receiver and sticky foreground GPS service")
+
 print("PATCH_OK: dual official feeds, segment proximity, safe catalogue replacement and navigation overlay")
 
