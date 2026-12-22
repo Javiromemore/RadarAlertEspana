@@ -87,13 +87,11 @@ jobs:
           grep -q "android.permission.SYSTEM_ALERT_WINDOW" /tmp/apk-permissions.txt
           found_overlay=0
           while IFS= read -r dex; do
-            unzip -p "$APK" "$dex" > /tmp/one.dex
-            "$DEXDUMP" -d /tmp/one.dex > /tmp/classes-dump.txt
-            if grep -q "RadarOverlayController" /tmp/classes-dump.txt; then
+            if unzip -p "$APK" "$dex" | strings | grep -Fq 'Lcom/radaralert/espana/RadarOverlayController;'; then
               found_overlay=1
               echo "OVERLAY_CLASS_FOUND_IN=$dex"
             fi
-          done < <(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$')
+          done < <(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?[.]dex$')
           test "$found_overlay" -eq 1
           echo "OVERLAY_APK_AUDIT_OK"
       - uses: actions/upload-artifact@v4
