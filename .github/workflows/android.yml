@@ -30,7 +30,7 @@ jobs:
           python3 -m json.tool source/RadarAlertEspana/app/src/main/assets/radars.json > /dev/null
       - name: Audit background location and automatic startup
         run: |
-          python3 - <<'PY'
+          python3 - <<'PY' | tee source/background_boot_audit.txt
           from pathlib import Path
           import xml.etree.ElementTree as ET
           root = Path("source/RadarAlertEspana")
@@ -94,3 +94,5 @@ jobs:
             source/RadarAlertEspana/app/src/main/java/com/radaralert/espana/AlertLocationService.kt
             source/RadarAlertEspana/app/src/main/java/com/radaralert/espana/MainActivity.kt
             source/RadarAlertEspana/app/src/main/AndroidManifest.xml
+            source/background_boot_audit.txt
+            source/RadarAlertEspana/app/src/main/java/**/*.kt
