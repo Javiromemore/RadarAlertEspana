@@ -19,43 +19,46 @@ jobs:
           mkdir -p recovery/source recovery/data
           unzip -q RadarAlertEspana-1.3.1-GitHub-Actions.zip -d recovery/source
           python - <<'PY'
-          import json, urllib.request, pathlib, re
+          import json, urllib.request, pathlib, re, time, xml.etree.ElementTree as ET
           root=pathlib.Path("recovery/data")
-          urls=[
-            "https://infocar.dgt.es/datex2/dgt/PredefinedLocationsPublication/radares/content.xml",
-            "https://infocar.dgt.es/datex2/dgt/PredefinedLocationsPublication/tramosInvive/content.xml",
-            "https://infocar.dgt.es/datex2/dgt/PredefinedLocationsPublication/tramos/content.xml",
-          ]
-          for i,u in enumerate(urls):
-            try:
-              req=urllib.request.Request(u,headers={"User-Agent":"RadarAlertEspana/1.3.1"})
-              with urllib.request.urlopen(req,timeout=45) as r:
-                data=r.read()
-                if len(data)>1000 and (b"PredefinedLocationsPublication" in data or b"d2LogicalModel" in data):
-                  (root/f"dgt_direct_{i}.xml").write_bytes(data)
-                  print("DOWNLOADED",u,len(data))
-                else: print("NOT_XML",u,len(data),data[:100])
-            except Exception as e: print("FAILED",u,repr(e))
-          for q in ["Radares fijos DGT","Tramos INVIVE DGT","Tramos INVIVE"]:
-            api="https://nap.dgt.es/api/3/action/package_search?q="+urllib.parse.quote(q)
-            try:
-              with urllib.request.urlopen(api,timeout=30) as r: j=json.load(r)
-              for ds in j.get("result",{}).get("results",[]):
-                print("DATASET",ds.get("title"),ds.get("name"))
-                for res in ds.get("resources",[]):
-                  print("RESOURCE",json.dumps({k:res.get(k) for k in ["name","format","url","last_modified","size"]},ensure_ascii=False))
-                  u=res.get("url","")
-                  if u.lower().endswith((".xml",".zip")) or "datex" in res.get("format","").lower():
-                    try:
-                      req=urllib.request.Request(u,headers={"User-Agent":"RadarAlertEspana/1.3.1"})
-                      with urllib.request.urlopen(req,timeout=60) as rr:
-                        data=rr.read()
-                      ext=".xml" if b"<" in data[:100] else ".bin"
-                      safe=re.sub(r"[^a-zA-Z0-9_-]","_",ds.get("name","dataset"))
-                      (root/(safe+ext)).write_bytes(data)
-                      print("RESOURCE_DOWNLOADED",u,len(data))
-                    except Exception as e: print("RESOURCE_FAILED",u,repr(e))
-            except Exception as e: print("API_FAILED",api,repr(e))
+          feeds={
+            "dgt_fixed.xml":[
+              "https://nap.dgt.es/datex2/dgt/PredefinedLocationsPublication/radares/content.xml",
+              "https://infocar.dgt.es/datex2/dgt/PredefinedLocationsPublication/radares/content.xml"],
+            "dgt_invive.xml":[
+              "https://nap.dgt.es/datex2/dgt/PredefinedLocationsPublication/tramos_invive/content.xml",
+              "https://infocar.dgt.es/datex2/dgt/PredefinedLocationsPublication/tramos_invive/content.xml"]
+          }
+          manifest={}
+          for filename,urls in feeds.items():
+            success=False
+            for url in urls:
+              for attempt in range(3):
+                try:
+                  req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0 RadarAlertEspana/1.3.1","Accept":"application/xml,text/xml,*/*"})
+                  with urllib.request.urlopen(req,timeout=60) as response:
+                    data=response.read()
+                    if len(data)<1000: raise ValueError(f"respuesta demasiado pequeña: {len(data)}")
+                  root_xml=ET.fromstring(data)
+                  tags=[e.tag.split("}")[-1].lower() for e in root_xml.iter()]
+                  if "predefinedlocationspublication" not in tags and not any("predefinedlocation" in t for t in tags):
+                    raise ValueError("el XML no parece una PredefinedLocationsPublication")
+                  pub=next((e.text for e in root_xml.iter() if e.tag.split("}")[-1].lower()=="publicationtime"),None)
+                  records=sum(1 for e in root_xml.iter() if e.tag.split("}")[-1].lower()=="predefinedlocation")
+                  (root/filename).write_bytes(data)
+                  manifest[filename]={"url":url,"bytes":len(data),"publicationTime":pub,"predefinedLocationElements":records,"sha256":__import__("hashlib").sha256(data).hexdigest()}
+                  print("DOWNLOADED",filename,json.dumps(manifest[filename]))
+                  success=True
+                  break
+                except Exception as error:
+                  print("FAILED",filename,url,"attempt",attempt+1,repr(error))
+                  time.sleep(2*(attempt+1))
+              if success: break
+            if not success: manifest[filename]={"error":"No se pudo descargar desde los endpoints oficiales probados"}
+          (root/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
+          print("MANIFEST",json.dumps(manifest,ensure_ascii=False))
+          if not any("bytes" in v for v in manifest.values()):
+            raise SystemExit("No se pudo recuperar ningún XML oficial; no se generará catálogo.")
           PY
       - name: Save extracted source and recovered data
         uses: actions/upload-artifact@v4
