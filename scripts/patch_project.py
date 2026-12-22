@@ -218,6 +218,14 @@ replace_once(
     '        "section" -> "Radar de tramo próximo"\n        "mobile_possible" -> "Posible zona de vigilancia móvil. Aviso preventivo"\n        "mobile_report" -> "Aviso colaborativo de posible radar móvil"\n        "control_report" -> "Aviso colaborativo de control comunicado"\n        else -> "Radar fijo próximo"',
     '        "section" -> "Control de velocidad media próximo"\n        "mobile_possible" -> "Zona de vigilancia preventiva. No confirma un radar activo"\n        "mobile_report" -> "Aviso colaborativo de posible radar móvil"\n        "control_report" -> "Aviso colaborativo de control comunicado"\n        else -> "Radar fijo próximo"'
 )
+# Do not compare the vehicle's travel bearing with the bearing TO a roadside radar:
+# roadside fixed cameras are normally lateral to the road. Only apply a heading
+# filter when the source explicitly supplies a reliable enforcement direction.
+replace_once(
+    "app/src/main/java/com/radaralert/espana/ProximityEngine.kt",
+    '        // The vehicle must be travelling generally towards the point. If the feed\n        // provides an approach direction, also require the vehicle course to agree.\n        if (angularDifference(location.bearing, bearingToPoint) > HEADING_TOLERANCE_DEGREES) return false\n        val expectedDirection = point.directionDegrees ?: return true\n        return angularDifference(location.bearing, expectedDirection) <= HEADING_TOLERANCE_DEGREES',
+    '        // Never compare course with the bearing TO the camera: fixed roadside\n        // cameras are usually lateral to the road. Filter only when the feed provides\n        // an explicit enforcement direction; otherwise preserve the alert.\n        val expectedDirection = point.directionDegrees ?: return true\n        return angularDifference(location.bearing, expectedDirection) <= HEADING_TOLERANCE_DEGREES'
+)
 replace_once(
     "app/src/main/java/com/radaralert/espana/RadarRepository.kt",
     'val coordinateKey = String.format(Locale.US, "%.5f:%.5f:%s", point.latitude, point.longitude, point.kind.lowercase())',
