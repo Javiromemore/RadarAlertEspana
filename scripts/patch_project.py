@@ -369,7 +369,7 @@ replace_once(
 replace_once(
     service,
     "        tts = null\n        if (::overlayController.isInitialized) overlayController.hide()\n        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)",
-    "        tts = null\\n        if (::overlayController.isInitialized) overlayController.hide()\\n        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)"
+    "        tts = null\n        if (::overlayController.isInitialized) overlayController.hide()\n        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)"
 )
 
 main = "app/src/main/java/com/radaralert/espana/MainActivity.kt"
