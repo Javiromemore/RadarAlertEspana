@@ -28,6 +28,14 @@ jobs:
           python3 scripts/patch_project.py source/RadarAlertEspana
           python3 scripts/prepare_catalog.py source/RadarAlertEspana
           python3 -m json.tool source/RadarAlertEspana/app/src/main/assets/radars.json > /dev/null
+      - name: Inspect source service startup contract
+        run: |
+          echo '--- MANIFEST ---'
+          sed -n '1,240p' source/RadarAlertEspana/app/src/main/AndroidManifest.xml
+          echo '--- LOCATION SERVICE START/COMMAND ---'
+          grep -n -E 'class AlertLocationService|onStartCommand|START_STICKY|ACTION_|startForeground|stopSelf|onCreate|onBind' source/RadarAlertEspana/app/src/main/java/com/radaralert/espana/AlertLocationService.kt || true
+          echo '--- ACTIVITY SERVICE START ---'
+          grep -n -E 'AlertLocationService|startForegroundService|startService|ACTION_' source/RadarAlertEspana/app/src/main/java/com/radaralert/espana/MainActivity.kt || true
       - name: Audit background location and automatic startup
         run: |
           python3 - <<'PY' | tee source/background_boot_audit.txt
@@ -77,10 +85,29 @@ jobs:
           test -x "$DEXDUMP"
           "$AAPT" dump permissions "$APK" | tee /tmp/apk-permissions.txt
           grep -q "android.permission.SYSTEM_ALERT_WINDOW" /tmp/apk-permissions.txt
-          unzip -Z1 "$APK" | grep -q '^classes.dex$'
-          unzip -p "$APK" classes.dex > /tmp/classes.dex
-          "$DEXDUMP" -d /tmp/classes.dex > /tmp/classes-dump.txt
-          grep -q "RadarOverlayController" /tmp/classes-dump.txt
+          found_overlay=0
+          while IFS= read -r dex; do
+            unzip -p "$APK" "$dex" > /tmp/one.dex
+            "$DEXDUMP" -d /tmp/one.dex > /tmp/classes-dump.txt
+            if grep -q "RadarOverlayController" /tmp/classes-dump.txt; then found_overlay=1; fi
+          done < <(unzip -Z1 "$APK" | grep -E '^classes[0-9]*\\.dex
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RadarAlertEspana-APK-Catalogo
+          path: |
+            source/RadarAlertEspana/app/build/outputs/apk/debug/app-debug.apk
+            source/RadarAlertEspana/app/src/main/assets/radars.json
+            source/RadarAlertEspana/app/src/main/assets/catalog_metadata.json
+            source/catalog_sources/*.xml
+            source/RadarAlertEspana/app/src/main/java/com/radaralert/espana/RadarOverlayController.kt
+            source/RadarAlertEspana/app/src/main/java/com/radaralert/espana/AlertLocationService.kt
+            source/RadarAlertEspana/app/src/main/java/com/radaralert/espana/MainActivity.kt
+            source/RadarAlertEspana/app/src/main/AndroidManifest.xml
+            source/background_boot_audit.txt
+            source/RadarAlertEspana/app/src/main/java/**/*.kt
+)
+          test "$found_overlay" -eq 1
           echo "OVERLAY_APK_AUDIT_OK"
       - uses: actions/upload-artifact@v4
         if: always()
