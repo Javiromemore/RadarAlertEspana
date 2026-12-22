@@ -271,7 +271,7 @@ if permission not in manifest_text:
     needle = '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />'
     if manifest_text.count(needle) != 1:
         raise SystemExit("Patch overlay abortado: no se encontró el punto de inserción del permiso")
-    manifest.write_text(manifest_text.replace(needle, needle + "\\n" + permission), encoding="utf-8")
+    manifest.write_text(manifest_text.replace(needle, needle + "\n" + permission), encoding="utf-8")
 
 overlay_source = """package com.radaralert.espana
 
@@ -354,12 +354,12 @@ service = "app/src/main/java/com/radaralert/espana/AlertLocationService.kt"
 replace_once(
     service,
     "    private var radarCount = 0",
-    "    private var radarCount = 0\\n    private lateinit var overlayController: RadarOverlayController"
+    "    private var radarCount = 0\n    private lateinit var overlayController: RadarOverlayController"
 )
 replace_once(
     service,
     "        radarCount = radarPoints.size",
-    "        radarCount = radarPoints.size\\n        overlayController = RadarOverlayController(this)"
+    "        radarCount = radarPoints.size\n        overlayController = RadarOverlayController(this)"
 )
 replace_once(
     service,
@@ -368,7 +368,7 @@ replace_once(
 )
 replace_once(
     service,
-    "        tts = null\\n        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)",
+    "        tts = null\n        if (::overlayController.isInitialized) overlayController.hide()\n        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)",
     "        tts = null\\n        if (::overlayController.isInitialized) overlayController.hide()\\n        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)"
 )
 
@@ -376,16 +376,16 @@ main = "app/src/main/java/com/radaralert/espana/MainActivity.kt"
 replace_once(
     main,
     "import android.os.Bundle",
-    "import android.os.Bundle\\nimport android.provider.Settings"
+    "import android.os.Bundle\nimport android.provider.Settings"
 )
 replace_once(
     main,
     "    private lateinit var toggle: Button",
-    "    private lateinit var toggle: Button\\n    private lateinit var overlayButton: Button"
+    "    private lateinit var toggle: Button\n    private lateinit var overlayButton: Button"
 )
 replace_once(
     main,
-    "        root.addView(toggle)\\n        val importButton = Button(this).apply {",
+    "        root.addView(toggle)\n        val importButton = Button(this).apply {",
     """        root.addView(toggle)
         overlayButton = Button(this).apply {
             text = "ACTIVAR AVISOS FLOTANTES SOBRE MAPS"
@@ -408,7 +408,7 @@ replace_once(
 replace_once(
     main,
     "        if (::toggle.isInitialized) updateToggleState()",
-    "        if (::toggle.isInitialized) updateToggleState()\\n        if (::overlayButton.isInitialized) overlayButton.text = if (Settings.canDrawOverlays(this)) \\"AVISOS FLOTANTES ACTIVOS\\" else \\"ACTIVAR AVISOS FLOTANTES SOBRE MAPS\\""
+    "        if (::toggle.isInitialized) updateToggleState()\n        if (::overlayButton.isInitialized) overlayButton.text = if (Settings.canDrawOverlays(this)) \\"AVISOS FLOTANTES ACTIVOS\\" else \\"ACTIVAR AVISOS FLOTANTES SOBRE MAPS\\""
 )
 print("PATCH_OK: dual official feeds, segment proximity, safe catalogue replacement and navigation overlay")
 
