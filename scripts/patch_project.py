@@ -195,6 +195,29 @@ replace_once(
     'if (distance > rangeMeters || (point.kind != "section" && !isSameDirection(location, point, result[1]))) continue',
     'val isLinear = point.endLatitude != null && point.endLongitude != null\n            if (distance > rangeMeters || (!isLinear && !isSameDirection(location, point, result[1]))) continue'
 )
+
+# One announcement per pass: re-arm only after leaving the 1.8 km reset radius.
+# This avoids repeating the same voice warning every two minutes while stopped nearby.
+replace_once(
+    "app/src/main/java/com/radaralert/espana/ProximityEngine.kt",
+    "    private val announced = mutableMapOf<String, Long>()\n    private val rangeMeters = 1_200f\n    private val resetMeters = 1_800f\n    private val cooldownMs = 120_000L",
+    "    private val announced = mutableSetOf<String>()\n    private val rangeMeters = 1_200f\n    private val resetMeters = 1_800f"
+)
+replace_once(
+    "app/src/main/java/com/radaralert/espana/ProximityEngine.kt",
+    "            val last = announced[point.id]\n            if (last != null && now - last < cooldownMs) continue",
+    "            if (point.id in announced) continue"
+)
+replace_once(
+    "app/src/main/java/com/radaralert/espana/ProximityEngine.kt",
+    "        closest?.let { announced[it.point.id] = now }",
+    "        closest?.let { announced.add(it.point.id) }"
+)
+replace_once(
+    "app/src/main/java/com/radaralert/espana/ProximityEngine.kt",
+    '        "section" -> "Radar de tramo próximo"\n        "mobile_possible" -> "Posible zona de vigilancia móvil. Aviso preventivo"\n        "mobile_report" -> "Aviso colaborativo de posible radar móvil"\n        "control_report" -> "Aviso colaborativo de control comunicado"\n        else -> "Radar fijo próximo"',
+    '        "section" -> "Control de velocidad media próximo"\n        "mobile_possible" -> "Zona de vigilancia preventiva. No confirma un radar activo"\n        "mobile_report" -> "Aviso colaborativo de posible radar móvil"\n        "control_report" -> "Aviso colaborativo de control comunicado"\n        else -> "Radar fijo próximo"'
+)
 replace_once(
     "app/src/main/java/com/radaralert/espana/RadarRepository.kt",
     'val coordinateKey = String.format(Locale.US, "%.5f:%.5f:%s", point.latitude, point.longitude, point.kind.lowercase())',
