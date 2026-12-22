@@ -1,5 +1,8 @@
 name: Inspect DATEX backup catalogue
 on:
+  push:
+    paths:
+      - '.github/workflows/inspect-datex-backup.yml'
   workflow_dispatch:
 permissions:
   contents: read
