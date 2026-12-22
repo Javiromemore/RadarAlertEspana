@@ -1,0 +1,96 @@
+name: Inspect DATEX backup catalogue
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and parse DATEX II backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p recovery
+          curl -fL --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/AlbertoFemenias/spanish-dgt-cameras/main/radarBackup.xml \
+            -o recovery/radarBackup.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET, json, pathlib, hashlib, collections
+          src=pathlib.Path("recovery/radarBackup.xml")
+          raw=src.read_bytes()
+          root=ET.fromstring(raw)
+          def local(tag): return tag.rsplit("}",1)[-1].split(":")[-1].lower()
+          def child_text(el, wanted):
+            for x in el.iter():
+              if local(x.tag)==wanted.lower() and x.text and x.text.strip():
+                return x.text.strip()
+            return ""
+          def coord_pairs(el):
+            pairs=[]
+            for pc in el.iter():
+              if local(pc.tag)!="pointcoordinates": continue
+              lat=lon=None
+              for x in list(pc):
+                if local(x.tag)=="latitude":
+                  try: lat=float((x.text or "").strip())
+                  except: pass
+                elif local(x.tag)=="longitude":
+                  try: lon=float((x.text or "").strip())
+                  except: pass
+              if lat is not None and lon is not None and 27<=lat<=44.5 and -19<=lon<=5.5:
+                pairs.append((lat,lon))
+            return pairs
+          rows=[]
+          geom_types=collections.Counter()
+          for outer in root.iter():
+            if local(outer.tag)!="predefinedlocation" or not outer.attrib.get("id"): continue
+            geom=next((x for x in list(outer) if local(x.tag)=="predefinedlocation"),None)
+            if geom is None: continue
+            typ=next((v for k,v in geom.attrib.items() if local(k)=="type"),"").split(":")[-1].lower()
+            geom_types[typ]+=1
+            pairs=coord_pairs(geom)
+            if not pairs: continue
+            rid=outer.attrib["id"]
+            road=child_text(geom,"roadnumber") or child_text(geom,"roadname") or child_text(geom,"descriptor")
+            city=child_text(geom,"townname") or child_text(geom,"administrativearea")
+            label=" · ".join(x for x in [road,city] if x) or ("Radar de tramo DGT" if typ=="linear" else "Radar fijo DGT")
+            if typ=="linear" and len(pairs)>=2:
+              (lat1,lon1),(lat2,lon2)=pairs[0],pairs[1]
+              rows.append({"id":rid,"latitude":lat1,"longitude":lon1,"kind":"section","label":label,"source":"DGT-DATEX-backup-2024","endLatitude":lat2,"endLongitude":lon2})
+            else:
+              for i,(lat,lon) in enumerate(pairs):
+                rows.append({"id":rid if i==0 else f"{rid}-{i}","latitude":lat,"longitude":lon,"kind":"fixed","label":label,"source":"DGT-DATEX-backup-2024"})
+          unique={}
+          for x in rows:
+            key=(x["kind"],round(x["latitude"],5),round(x["longitude"],5),round(x.get("endLatitude",0),5),round(x.get("endLongitude",0),5))
+            unique.setdefault(key,x)
+          rows=list(unique.values())
+          summary={
+            "source":"third-party GitHub mirror of DGT DATEX II 1.0; original publication time 2024-12-18T21:40:46.293+01:00",
+            "bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest(),
+            "geometry_types":dict(geom_types),
+            "records_parsed":len(rows),
+            "fixed":sum(x["kind"]=="fixed" for x in rows),
+            "sections":sum(x["kind"]=="section" for x in rows),
+            "coordinate_bounds":{
+              "lat_min":min(x["latitude"] for x in rows),
+              "lat_max":max(x["latitude"] for x in rows),
+              "lon_min":min(x["longitude"] for x in rows),
+              "lon_max":max(x["longitude"] for x in rows)},
+            "sample":rows[:5]
+          }
+          pathlib.Path("recovery/radars.json").write_text(json.dumps(rows,ensure_ascii=False,separators=(",",":")))
+          pathlib.Path("recovery/summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+          print(json.dumps(summary,ensure_ascii=False,indent=2))
+          assert summary["records_parsed"]>0, "No se pudo interpretar ningún punto"
+          PY
+      - name: Upload inspection result
+        uses: actions/upload-artifact@v4
+        with:
+          name: datex-backup-inspection
+          path: recovery/
+          if-no-files-found: error
+          retention-days: 7
