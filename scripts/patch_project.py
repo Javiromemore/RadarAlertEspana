@@ -363,8 +363,8 @@ replace_once(
 )
 replace_once(
     service,
-    "            if (ttsReady) {\\n                tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, \\"radar-alert\\")\\n            }",
-    "            if (ttsReady) {\\n                tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, \\"radar-alert\\")\\n            }\\n            if (::overlayController.isInitialized) {\\n                overlayController.show(spoken, alert.point.kind == \\"mobile_possible\\")\\n            }"
+    "            if (ttsReady) {\n                tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, \"radar-${alert.point.id}\")\n            }",
+    "            if (ttsReady) {\n                tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, \"radar-${alert.point.id}\")\n            }\n            if (::overlayController.isInitialized) {\n                overlayController.show(spoken, alert.point.kind == \"mobile_possible\")\n            }"
 )
 replace_once(
     service,
