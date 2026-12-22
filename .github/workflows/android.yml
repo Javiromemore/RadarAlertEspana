@@ -50,7 +50,7 @@ jobs:
           receivers = app.findall("receiver") if app is not None else []
           actions = [a.get(android+"name") for r in receivers for a in r.findall(".//action")]
           sources = list((root / "app/src/main").rglob("*.kt"))
-          code = "\n".join(p.read_text(errors="ignore") for p in sources)
+          code = "\\n".join(p.read_text(errors="ignore") for p in sources)
           checks = {
               "ACCESS_FINE_LOCATION": "android.permission.ACCESS_FINE_LOCATION" in permissions,
               "ACCESS_COARSE_LOCATION": "android.permission.ACCESS_COARSE_LOCATION" in permissions,
@@ -89,30 +89,18 @@ jobs:
           while IFS= read -r dex; do
             unzip -p "$APK" "$dex" > /tmp/one.dex
             "$DEXDUMP" -d /tmp/one.dex > /tmp/classes-dump.txt
-            if grep -q "RadarOverlayController" /tmp/classes-dump.txt; then found_overlay=1; fi
-          done < <(unzip -Z1 "$APK" | grep -E '^classes[0-9]*\\.dex
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: RadarAlertEspana-APK-Catalogo
-          path: |
-            source/RadarAlertEspana/app/build/outputs/apk/debug/app-debug.apk
-            source/RadarAlertEspana/app/src/main/assets/radars.json
-            source/RadarAlertEspana/app/src/main/assets/catalog_metadata.json
-            source/catalog_sources/*.xml
-            source/RadarAlertEspana/app/src/main/java/com/radaralert/espana/RadarOverlayController.kt
-            source/RadarAlertEspana/app/src/main/java/com/radaralert/espana/AlertLocationService.kt
-            source/RadarAlertEspana/app/src/main/java/com/radaralert/espana/MainActivity.kt
-            source/RadarAlertEspana/app/src/main/AndroidManifest.xml
-            source/background_boot_audit.txt
-            source/RadarAlertEspana/app/src/main/java/**/*.kt
-)
+            if grep -q "RadarOverlayController" /tmp/classes-dump.txt; then
+              found_overlay=1
+              echo "OVERLAY_CLASS_FOUND_IN=$dex"
+            fi
+          done < <(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\\.dex$')
           test "$found_overlay" -eq 1
           echo "OVERLAY_APK_AUDIT_OK"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: RadarAlertEspana-APK-Catalogo
+          if-no-files-found: warn
           path: |
             source/RadarAlertEspana/app/build/outputs/apk/debug/app-debug.apk
             source/RadarAlertEspana/app/src/main/assets/radars.json
