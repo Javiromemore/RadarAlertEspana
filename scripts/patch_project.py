@@ -205,4 +205,59 @@ replace_once(
     "val saved = DatexRadarImporter(this).save(points)",
     "val saved = DatexRadarImporter(this).save(points, replaceExisting = true)"
 )
-print("PATCH_OK: importer, dual-feed downloader, segment proximity, geometry deduplication and catalogue replacement")
+
+replace_once(
+    imp,
+    """        return points.size
+    }
+
+    companion object {
+        const val FILE_NAME = "imported_radars.json"
+    }""",
+    """        if (replaceExisting) context.getFileStreamPath(OVERRIDE_MARKER).writeText("complete")
+        return points.size
+    }
+
+    companion object {
+        const val FILE_NAME = "imported_radars.json"
+        const val OVERRIDE_MARKER = "radar_catalog_override_v131"
+    }"""
+)
+replace_once(
+    "app/src/main/java/com/radaralert/espana/RadarRepository.kt",
+    """        runCatching {
+            context.assets.open("radars.json").bufferedReader().use { it.readText() }
+        }.getOrNull()?.let { readDocument(it, byId, byCoordinate) }
+
+        val imported = context.getFileStreamPath(DatexRadarImporter.FILE_NAME)
+        if (imported.isFile) {
+            runCatching { imported.readText() }.getOrNull()
+                ?.let { readDocument(it, byId, byCoordinate) }
+        }""",
+    """        val imported = context.getFileStreamPath(DatexRadarImporter.FILE_NAME)
+        val hasCompleteOverride = context.getFileStreamPath(DatexRadarImporter.OVERRIDE_MARKER).isFile
+        if (hasCompleteOverride && imported.isFile) {
+            runCatching { imported.readText() }.getOrNull()
+                ?.let { readDocument(it, byId, byCoordinate) }
+        } else {
+            runCatching {
+                context.assets.open("radars.json").bufferedReader().use { it.readText() }
+            }.getOrNull()?.let { readDocument(it, byId, byCoordinate) }
+            if (imported.isFile) {
+                runCatching { imported.readText() }.getOrNull()
+                    ?.let { readDocument(it, byId, byCoordinate) }
+            }
+        }"""
+)
+replace_once(
+    "app/src/main/java/com/radaralert/espana/DgtRadarDownloader.kt",
+    """        val merged = (fixed + invive).distinctBy { geometryKey(it) }
+        if (fixed.isEmpty() || invive.isEmpty() || merged.isEmpty()) {""",
+    """        if (fixed.size < 600 || invive.size < 1_000) {
+            throw IllegalStateException("Catálogo DGT incompleto: fijos/tramo=${fixed.size}, INVIVE=${invive.size}")
+        }
+        val merged = (fixed + invive).distinctBy { geometryKey(it) }
+        if (merged.isEmpty()) {"""
+)
+
+print("PATCH_OK: dual official feeds, segment proximity, geometry deduplication and safe catalogue replacement")
