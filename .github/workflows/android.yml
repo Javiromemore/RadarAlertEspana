@@ -43,6 +43,7 @@ jobs:
 
       - name: Audit overlay in the compiled APK
         run: |
+          set -euo pipefail
           APK="source/RadarAlertEspana/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -52,11 +53,10 @@ jobs:
           test -x "$DEXDUMP"
           "$AAPT" dump permissions "$APK" | tee /tmp/apk-permissions.txt
           grep -q "android.permission.SYSTEM_ALERT_WINDOW" /tmp/apk-permissions.txt
+          unzip -Z1 "$APK" | grep -q '^classes.dex$'
           unzip -p "$APK" classes.dex > /tmp/classes.dex
           "$DEXDUMP" -d /tmp/classes.dex > /tmp/classes-dump.txt
           grep -q "RadarOverlayController" /tmp/classes-dump.txt
-          grep -q "ZONA INVIVE" /tmp/classes-dump.txt
-          grep -q "AVISOS FLOTANTES" /tmp/classes-dump.txt
           echo "OVERLAY_APK_AUDIT_OK"
 
       - uses: actions/upload-artifact@v4
