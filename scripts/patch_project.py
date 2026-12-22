@@ -408,7 +408,7 @@ replace_once(
 replace_once(
     main,
     "        if (::toggle.isInitialized) updateToggleState()",
-    "        if (::toggle.isInitialized) updateToggleState()\n        if (::overlayButton.isInitialized) overlayButton.text = if (Settings.canDrawOverlays(this)) \\"AVISOS FLOTANTES ACTIVOS\\" else \\"ACTIVAR AVISOS FLOTANTES SOBRE MAPS\\""
+    "        if (::toggle.isInitialized) updateToggleState()\n        if (::overlayButton.isInitialized) overlayButton.text = if (Settings.canDrawOverlays(this)) \"AVISOS FLOTANTES ACTIVOS\" else \"ACTIVAR AVISOS FLOTANTES SOBRE MAPS\""
 )
 print("PATCH_OK: dual official feeds, segment proximity, safe catalogue replacement and navigation overlay")
 
