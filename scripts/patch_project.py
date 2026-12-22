@@ -213,6 +213,7 @@ replace_once(
 
     companion object {
         const val FILE_NAME = "imported_radars.json"
+        const val DGT_RADARS_URL = "https://infocar.dgt.es/datex2/dgt/PredefinedLocationsPublication/radares/content.xml"
     }""",
     """        if (replaceExisting) context.getFileStreamPath(OVERRIDE_MARKER).writeText("complete")
         return points.size
@@ -221,6 +222,7 @@ replace_once(
     companion object {
         const val FILE_NAME = "imported_radars.json"
         const val OVERRIDE_MARKER = "radar_catalog_override_v131"
+        const val DGT_RADARS_URL = "https://nap.dgt.es/datex2/dgt/PredefinedLocationsPublication/radares/content.xml"
     }"""
 )
 replace_once(
