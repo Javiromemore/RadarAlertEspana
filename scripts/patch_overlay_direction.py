@@ -58,8 +58,8 @@ replace_once(
 )
 replace_once(
     overlay,
-    "        card.addView(content, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        return card",
+    """        card.addView(content, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        return card""",
     """        card.addView(content, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val direction = TextView(appContext).apply {
             text = "•"
