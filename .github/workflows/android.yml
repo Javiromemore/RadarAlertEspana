@@ -28,10 +28,27 @@ jobs:
           python3 scripts/patch_project.py source/RadarAlertEspana
           python3 scripts/patch_overlay_visual.py source/RadarAlertEspana
           python3 scripts/patch_overlay_direction.py source/RadarAlertEspana
+      - name: Restore last validated catalogue as offline fallback
+        run: |
+          mkdir -p /tmp/radar-catalog-backup
+          gh run download 51054815912 --repo "$GITHUB_REPOSITORY" --name RadarAlertEspana-APK-Catalogo --dir /tmp/radar-catalog-backup
+          cp /tmp/radar-catalog-backup/RadarAlertEspana/app/src/main/assets/radars.json source/RadarAlertEspana/app/src/main/assets/radars.json
+          cp /tmp/radar-catalog-backup/RadarAlertEspana/app/src/main/assets/catalog_metadata.json source/RadarAlertEspana/app/src/main/assets/catalog_metadata.json
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Download and validate the official DGT catalogue
         run: |
-          python3 scripts/prepare_catalog.py source/RadarAlertEspana
+          python3 scripts/prepare_catalog.py source/RadarAlertEspana || echo "DGT endpoints unavailable; keeping last validated catalogue"
           python3 -m json.tool source/RadarAlertEspana/app/src/main/assets/radars.json > /dev/null
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("source/RadarAlertEspana/app/src/main/assets/radars.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          if len(data) < 1600:
+              raise SystemExit(f"Refusing APK build: catalogue contains only {len(data)} entries")
+          print(f"CATALOGUE_VALIDATED={len(data)}")
+          PY
       - name: Inspect source service startup contract
         run: |
           echo '--- MANIFEST ---'
