@@ -26,6 +26,7 @@ jobs:
       - name: Apply source fixes and build the official DGT catalogue
         run: |
           python3 scripts/patch_project.py source/RadarAlertEspana
+          python3 scripts/patch_overlay_visual.py source/RadarAlertEspana
           python3 scripts/prepare_catalog.py source/RadarAlertEspana
           python3 -m json.tool source/RadarAlertEspana/app/src/main/assets/radars.json > /dev/null
       - name: Inspect source service startup contract
