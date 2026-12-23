@@ -29,7 +29,6 @@ jobs:
           python3 scripts/patch_overlay_visual.py source/RadarAlertEspana
           python3 scripts/patch_overlay_direction.py source/RadarAlertEspana
       - name: Download and validate the official DGT catalogue
-        continue-on-error: true
         run: |
           python3 scripts/prepare_catalog.py source/RadarAlertEspana
           python3 -m json.tool source/RadarAlertEspana/app/src/main/assets/radars.json > /dev/null
