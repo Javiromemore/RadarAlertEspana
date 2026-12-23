@@ -53,6 +53,10 @@ jobs:
               raise SystemExit(f"Refusing APK build: catalogue contains only {len(data)} entries")
           print(f"CATALOGUE_VALIDATED={len(data)}")
           PY
+      - name: Add provisional Alicante community control locations
+        run: |
+          python3 scripts/add_alicante_reported_points.py source/RadarAlertEspana
+          python3 -m json.tool source/RadarAlertEspana/app/src/main/assets/radars.json > /dev/null
       - name: Inspect source service startup contract
         run: |
           echo '--- MANIFEST ---'
